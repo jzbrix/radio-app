@@ -102,7 +102,7 @@ class RadioService : MediaLibraryService() {
         if (src.code.isNotEmpty()) {
             val f = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
             f.timeZone = java.util.TimeZone.getTimeZone("Europe/London")
-            val p = "events/" + src.code + "/" + URLEncoder.encode(f.format(java.util.Date()), "UTF-8") + "/20"
+            val p = "events/" + src.code + "/" + URLEncoder.encode(f.format(java.util.Date()), "UTF-8").replace("+", "%20") + "/20"
             val arr = org.json.JSONArray(get(WORKER + "/bauer?p=" + URLEncoder.encode(p, "UTF-8") + "&_=" + System.currentTimeMillis()))
             var best: org.json.JSONObject? = null; var bestAt = 0L
             for (i in 0 until arr.length()) {
