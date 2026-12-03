@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(HOME)
+        web.isFocusable = true; web.isFocusableInTouchMode = true; web.requestFocus()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -128,6 +129,22 @@ class MainActivity : ComponentActivity() {
         RadioService.appVisible = false
         RadioService.instance?.kickNow()
         super.onStop()
+    }
+
+    // Android TV: os botões anterior/seguinte e canal +/- do comando mudam de rádio
+    private val tv by lazy {
+        (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature("android.software.leanback")
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_MEDIA_NEXT, android.view.KeyEvent.KEYCODE_CHANNEL_UP -> { emit("key", "next"); return true }
+                android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS, android.view.KeyEvent.KEYCODE_CHANNEL_DOWN -> { emit("key", "prev"); return true }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -291,6 +308,9 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun castState(): String = RadioService.castDevice
+
+        @JavascriptInterface
+        fun isTv(): Boolean = tv
 
         @JavascriptInterface
         fun eqInfo(): String = RadioService.instance?.eqInfo() ?: ""

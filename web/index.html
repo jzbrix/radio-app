@@ -51,6 +51,11 @@ svg{width:24px;height:24px;fill:currentColor;flex:none}
 .shin{max-width:620px;margin:0 auto;padding:calc(8px + var(--st)) 20px calc(40px + var(--sb))}
 #v-pods .hd{display:flex;flex-direction:column;align-items:stretch;gap:10px}
 #songsBack{margin-left:-8px}
+:focus{outline:none}
+:focus-visible{outline:3px solid #fff;outline-offset:3px;border-radius:12px;box-shadow:0 0 0 6px rgba(255,255,255,.18)}
+.tile:focus-visible{outline:none;box-shadow:none}.tile:focus-visible .lg{outline:4px solid #fff;outline-offset:3px;transform:scale(1.06);transition:transform .15s}
+.tv body{font-size:17px}.tv .grid.g4{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.tv .grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+.tv .dh{display:none}
 .seth{font-size:30px;margin:4px 0 8px;letter-spacing:-.02em}
 .sg{margin:22px 0 0}.sg>h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 8px 4px}
 .sgb{background:var(--s1);border-radius:16px;overflow:hidden}
@@ -570,6 +575,7 @@ function nativeAudio(){
     if(ev==='toast'){toast(String(arg||''));return}
     if(ev==='cast'){castName=String(arg||'');paintCast();if(castName)toast('A tocar em '+castName);return}
     if(ev==='meta'){try{const m=JSON.parse(arg);if(mode==='radio'&&cur&&m.title){cur._st=Date.now();gotMeta({artist:m.artist,title:m.title,art:m.art||''},'stream');paintNow()}}catch(e){}return}
+    if(ev==='key'){if(mode==='pod')skipEp(arg==='next'?30:-15);else step(arg==='next'?1:-1);return}
     if(ev==='sleepdone'){sleepAt=0;clearTimeout(sleepT);paintSleep();return}
     if(ev==='time'){const [p,q]=String(arg).split(',').map(Number);t=(p||0)/1000;d=q>0?q/1000:NaN;a.dispatchEvent(new Event('timeupdate'));return}
     if(ev==='playing')a.paused=false;
@@ -708,7 +714,9 @@ const SORTS={
   ptop:[['def','Posição no top'],['az','Nome (A–Z)']]
 };
 const sortSet=k=>SORTS[k==='fav'||k==='psubs'||k==='ptop'?k:'radio'];
-const layOf=k=>lay[k]||'list',sortOf=k=>sorts[k]||'def';
+const IS_TV=!!(window.RadioNative&&window.RadioNative.isTv&&(()=>{try{return window.RadioNative.isTv()}catch(e){return false}})());
+if(IS_TV)document.documentElement.classList.add('tv');
+const layOf=k=>lay[k]||(IS_TV?'grid':'list'),sortOf=k=>sorts[k]||'def';
 function tools(k,inH2){
   const o=sortSet(k).find(x=>x[0]===sortOf(k))||sortSet(k)[0];
   const SH={def:k==='ptop'?'Posição no top':'A minha ordem',az:'A–Z',plays:'Mais ouvidas',recent:'Recentes',new:'Novidades'};
@@ -1512,6 +1520,53 @@ $('#setBody').addEventListener('click',e=>{const p=e.target.closest('#eqP [data-
 /* ao abrir já aparece a última rádio em pausa (cur), por isso basta pô-la a tocar */
 setTimeout(()=>{if(!LS.get('resume',false)||!audio.paused||mode!=='radio')return;const s=cur||byId(LS.get('last',''));if(!s)return;if(cur&&cur.id===s.id)start();else play(s)},2500);
 nat('setLag',lagOf('b')*1000,lagOf('o')*1000);
+/* ---------- navegação com as setas (comando da TV ou teclado) ---------- */
+(function(){
+  const SEL='button:not([disabled]):not([hidden]),a[href],input:not([type=hidden]),select,[tabindex]:not([tabindex="-1"])';
+  const layer=()=>{
+    for(const id of ['ring','asheet','tsheet','pick','apps']){const m=document.getElementById(id);if(m&&m.classList.contains('open'))return m}
+    const sh=[...document.querySelectorAll('.sheet.open')];if(sh.length)return sh[sh.length-1];
+    const np=document.getElementById('np');if(np&&np.classList.contains('open'))return np;
+    return null;
+  };
+  const vis=el=>{if(el.closest('[hidden]'))return false;const r=el.getBoundingClientRect();if(!r.width||!r.height)return false;const cs=getComputedStyle(el);return cs.visibility!=='hidden'&&cs.display!=='none'};
+  const cands=()=>{const L=layer();let l=[...(L||document).querySelectorAll(SEL)];
+    if(!L)l=l.filter(e=>e.closest('.view.on')||e.closest('#nav')||e.closest('#mini'));
+    return l.filter(vis)};
+  function move(dir){
+    const all=cands();if(!all.length)return;
+    let curEl=document.activeElement;
+    if(!curEl||curEl===document.body||!all.includes(curEl)){const f=all.find(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})||all[0];f.focus();f.scrollIntoView({block:'nearest'});return}
+    const a=curEl.getBoundingClientRect(),ax=a.left+a.width/2,ay=a.top+a.height/2;
+    const chrome=e=>!!e.closest('#nav,#mini');
+    const pick=list=>{let best=null,bs=1e12;
+    for(const e of list){if(e===curEl||curEl.contains(e))continue;
+      const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,dx=x-ax,dy=y-ay;
+      let main,off;
+      if(dir==='down'){if(r.top<a.bottom-4)continue;main=dy;off=Math.abs(dx)}
+      else if(dir==='up'){if(r.bottom>a.top+4)continue;main=-dy;off=Math.abs(dx)}
+      else if(dir==='right'){if(r.left<a.right-4||Math.abs(dy)>Math.max(a.height,r.height)*1.2)continue;main=dx;off=Math.abs(dy)}
+      else{if(r.right>a.left+4||Math.abs(dy)>Math.max(a.height,r.height)*1.2)continue;main=-dx;off=Math.abs(dy)}
+      const sc=main+off*2.5;if(sc<bs){bs=sc;best=e}
+    }return best};
+    /* a barra de baixo e o leitor pequeno ficam por cima da lista: só se vai para lá quando a lista acaba */
+    let best=null;
+    if(chrome(curEl)&&dir!=='up')best=pick(all.filter(chrome));
+    else if(chrome(curEl)&&dir==='up'){best=pick(all.filter(chrome));if(!best)best=pick(all.filter(e=>{if(chrome(e))return false;const r=e.getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0}))}
+    else{best=pick(all.filter(e=>!chrome(e)));if(!best&&dir==='down')best=pick(all.filter(chrome))||all.filter(chrome)[0]}
+    if(best){best.focus({preventScroll:true});best.scrollIntoView({block:'center',inline:'nearest',behavior:'smooth'})}
+    else if(dir==='up'){const L=layer();(L||document.scrollingElement).scrollBy({top:-200,behavior:'smooth'})}
+  }
+  document.addEventListener('keydown',e=>{
+    const k={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[e.key];if(!k)return;
+    const t=document.activeElement;
+    if(t&&t.tagName==='INPUT'&&(t.type==='range'||t.type==='time')&&(k==='left'||k==='right'))return; /* mexer no valor */
+    if(t&&t.tagName==='INPUT'&&t.type!=='range'&&t.type!=='checkbox'&&(k==='left'||k==='right'))return; /* mover o cursor no texto */
+    if(t&&t.tagName==='SELECT')return;
+    e.preventDefault();move(k);
+  });
+  if(IS_TV)setTimeout(()=>{if(document.activeElement===document.body)move('down')},1500);
+})();
 /* ---------- transmitir para Chromecast / colunas na rede ---------- */
 let castName='';
 function paintCast(){
