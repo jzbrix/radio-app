@@ -39,6 +39,24 @@ import com.google.android.gms.cast.framework.CastContext
 
 /** Ecrã da app: mostra a app web (radiopt.pages.dev) e passa a reprodução para o leitor nativo. */
 class MainActivity : ComponentActivity() {
+    // ---------- cópia de segurança (guardar e abrir ficheiro) ----------
+    private var pendingBackup: String? = null
+    private val saveDoc = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val data = pendingBackup; pendingBackup = null
+        if (uri == null || data == null) return@registerForActivityResult
+        try {
+            contentResolver.openOutputStream(uri, "wt")?.use { it.write(data.toByteArray(Charsets.UTF_8)) }
+            emit("toast", "Cópia guardada.")
+        } catch (e: Exception) { emit("toast", "Não foi possível guardar a cópia.") }
+    }
+    private val openDoc = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val txt = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            emit("restore", txt)
+        } catch (e: Exception) { emit("toast", "Não foi possível ler o ficheiro.") }
+    }
+
 
     companion object {
         const val HOME = "https://radiopt.pages.dev/"
@@ -311,6 +329,43 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun isTv(): Boolean = tv
+
+        @JavascriptInterface
+        fun backupSave(name: String, data: String) {
+            runOnUiThread { pendingBackup = data; try { saveDoc.launch(name) } catch (e: Exception) { emit("toast", "Não foi possível guardar a cópia.") } }
+        }
+
+        @JavascriptInterface
+        fun backupOpen() {
+            runOnUiThread { try { openDoc.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) } catch (e: Exception) {} }
+        }
+
+        /** Definições guardadas do lado nativo (despertador, equalizador, acerto da música). */
+        @JavascriptInterface
+        fun nativePrefs(): String {
+            val p = getSharedPreferences("radio", MODE_PRIVATE)
+            val o = JSONObject()
+            p.getString("alarm", null)?.let { o.put("alarm", it) }
+            p.getString("eq", null)?.let { o.put("eq", it) }
+            if (p.contains("lagB")) o.put("lagB", p.getLong("lagB", 55000L))
+            if (p.contains("lagO")) o.put("lagO", p.getLong("lagO", 16000L))
+            return o.toString()
+        }
+
+        @JavascriptInterface
+        fun setNativePrefs(json: String) {
+            val o = try { JSONObject(json) } catch (e: Exception) { return }
+            val e = getSharedPreferences("radio", MODE_PRIVATE).edit()
+            if (o.has("alarm")) e.putString("alarm", o.getString("alarm"))
+            if (o.has("eq")) e.putString("eq", o.getString("eq"))
+            if (o.has("lagB")) e.putLong("lagB", o.getLong("lagB"))
+            if (o.has("lagO")) e.putLong("lagO", o.getLong("lagO"))
+            e.apply()
+            val s = RadioService.instance
+            if (o.has("eq")) s?.eqSet(o.getString("eq"))
+            if (o.has("lagB") || o.has("lagO")) s?.setLag(o.optLong("lagB", 55000L), o.optLong("lagO", 16000L))
+            if (o.has("alarm")) { if (JSONObject(o.getString("alarm")).optBoolean("on")) Alarm.restore(this@MainActivity) else Alarm.cancel(this@MainActivity) }
+        }
 
         @JavascriptInterface
         fun eqInfo(): String = RadioService.instance?.eqInfo() ?: ""

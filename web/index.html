@@ -576,6 +576,7 @@ function nativeAudio(){
     if(ev==='cast'){castName=String(arg||'');paintCast();if(castName)toast('A tocar em '+castName);return}
     if(ev==='meta'){try{const m=JSON.parse(arg);if(mode==='radio'&&cur&&m.title&&!isEv(cur)){cur._st=Date.now();gotMeta({artist:m.artist,title:m.title,art:m.art||''},'stream');paintNow()}}catch(e){}return}
     if(ev==='key'){if(mode==='pod')skipEp(arg==='next'?30:-15);else step(arg==='next'?1:-1);return}
+    if(ev==='restore'){restoreData(String(arg||''));return}
     if(ev==='sleepdone'){sleepAt=0;clearTimeout(sleepT);paintSleep();return}
     if(ev==='time'){const [p,q]=String(arg).split(',').map(Number);t=(p||0)/1000;d=q>0?q/1000:NaN;a.dispatchEvent(new Event('timeupdate'));return}
     if(ev==='playing')a.paused=false;
@@ -1484,6 +1485,10 @@ function renderSettings(){
     +sItem('sClrEps','Limpar episódios a meio','',"",'dang')
     +sItem('sClrOrder','Repor ordem e vistas das listas','Volta à ordem e à vista em lista de origem','','dang')
     +'</div></div>';
+  h+='<div class="sg"><h3>Cópia de segurança</h3><div class="sgb">'
+    +sItem('sBackup','Guardar cópia dos dados','Favoritas, ordem, podcasts que segues, progresso dos episódios, histórico, despertador, equalizador e todas as definições','<span class="chev">›</span>')
+    +sItem('sRestore','Recuperar de uma cópia','Escolhe o ficheiro .json guardado antes; substitui os dados atuais','<span class="chev">›</span>')
+    +'</div></div>';
   if(isApp)h+='<div class="sg"><h3>Telemóvel</h3><div class="sgb">'
     +sItem('sBat','Bateria sem restrições','Evita que o sistema pare a rádio ou a música no ecrã bloqueado','<span class="chev">›</span>')
     +'</div></div>';
@@ -1504,6 +1509,8 @@ $('#setBody').addEventListener('click',e=>{
   else if(id==='sClrEps'){if(b.dataset.ok){for(const k in epPos)if(!epPos[k].done)delete epPos[k];LS.set('epPos',epPos);renderSettings();toast('Episódios a meio limpos.')}else{b.dataset.ok=1;b.querySelector('.tx').insertAdjacentHTML('beforeend','<small>Toca outra vez para confirmar</small>')}}
   else if(id==='sClrOrder'){order={};sorts={};lay={};LS.set('order',order);LS.set('sorts',sorts);LS.set('lay',lay);renderHome();renderPods();toast('Ordem e vistas repostas.')}
   else if(id==='sBat')nat('battery');
+  else if(id==='sBackup')backupSave();
+  else if(id==='sRestore')backupOpen();
 });
 $('#setBody').addEventListener('change',e=>{
   const t=e.target;
@@ -1515,6 +1522,36 @@ $('#setBody').addEventListener('input',e=>{
   if(t.dataset.b!=null&&eqInfo){eqInfo.levels[+t.dataset.b]=+t.value;eqInfo.preset=-1;nat('eqSet',JSON.stringify({on:true,preset:-1,levels:eqInfo.levels}));document.querySelectorAll('#eqP button').forEach(x=>x.classList.toggle('on',x.dataset.p==='-1'))}
 });
 $('#setBody').addEventListener('click',e=>{const p=e.target.closest('#eqP [data-p]');if(!p)return;const i=+p.dataset.p;nat('eqSet',JSON.stringify(i>=0?{on:true,preset:i}:{on:true,preset:-1,levels:eqInfo.levels}));renderSettings()});
+/* ---------- cópia de segurança ---------- */
+function backupData(){
+  const ls={};
+  for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('radpt_'))ls[k.slice(6)]=localStorage.getItem(k)}
+  let natv=null;try{natv=NATIVE&&NATIVE.nativePrefs?JSON.parse(NATIVE.nativePrefs()||'null'):null}catch(e){}
+  return JSON.stringify({app:'radiopt',v:1,at:new Date().toISOString(),ls,native:natv});
+}
+function backupName(){const d=new Date();return 'radio-copia-'+d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'.json'}
+function backupSave(){
+  const data=backupData();
+  if(NATIVE&&NATIVE.backupSave){try{NATIVE.backupSave(backupName(),data)}catch(e){toast('Não foi possível guardar a cópia.')}return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=backupName();document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
+  toast('Cópia guardada nas transferências.');
+}
+function backupOpen(){
+  if(NATIVE&&NATIVE.backupOpen){try{NATIVE.backupOpen()}catch(e){}return}
+  const i=document.createElement('input');i.type='file';i.accept='.json,application/json';
+  i.onchange=()=>{const f=i.files&&i.files[0];if(!f)return;const r=new FileReader();r.onload=()=>restoreData(String(r.result||''));r.readAsText(f)};i.click();
+}
+function restoreData(txt){
+  let o=null;try{o=JSON.parse(txt)}catch(e){}
+  if(!o||o.app!=='radiopt'||!o.ls){toast('Este ficheiro não é uma cópia da app.');return}
+  const when=o.at?new Date(o.at).toLocaleString('pt-PT',{dateStyle:'short',timeStyle:'short'}):'';
+  if(!confirm('Recuperar a cópia'+(when?' de '+when:'')+'? Os dados atuais da app vão ser substituídos.'))return;
+  const old=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('radpt_'))old.push(k)}
+  old.forEach(k=>localStorage.removeItem(k));
+  for(const k in o.ls)try{localStorage.setItem('radpt_'+k,o.ls[k])}catch(e){}
+  if(o.native&&NATIVE&&NATIVE.setNativePrefs)try{NATIVE.setNativePrefs(JSON.stringify(o.native))}catch(e){}
+  toast('Cópia recuperada. A app vai recomeçar.');setTimeout(()=>location.reload(),900);
+}
 /* retomar a última rádio ao abrir */
 /* ao abrir já aparece a última rádio em pausa (cur), por isso basta pô-la a tocar */
 setTimeout(()=>{if(!LS.get('resume',false)||!audio.paused||mode!=='radio')return;const s=cur||byId(LS.get('last',''));if(!s)return;if(cur&&cur.id===s.id)start();else play(s)},2500);
