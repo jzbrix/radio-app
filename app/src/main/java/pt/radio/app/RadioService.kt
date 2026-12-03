@@ -219,6 +219,9 @@ class RadioService : MediaLibraryService() {
         }
         if (t.isEmpty() || t.startsWith("<")) return
         val src = sources[id] ?: Stations.find(this, id)?.let { Src(it.name, it.code, it.triton, it.logo) }
+        // rádios com serviço próprio (Bauer, Triton): o que vem dentro do som fica parado na
+        // música do início da ligação, por isso manda sempre o serviço
+        if (src != null && (src.code.isNotEmpty() || src.triton.isNotEmpty())) return
         if (a.isNotEmpty() && jingle(a, src?.name ?: "")) return
         streamAt = System.currentTimeMillis()
         if (appVisible) onEvent?.invoke("meta", org.json.JSONObject().put("title", tc(t)).put("artist", tc(a)).put("art", art).toString())
