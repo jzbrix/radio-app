@@ -99,7 +99,9 @@ object Stations {
             .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION)
             .setStation(name)
         if (title.isNotEmpty()) {
-            b.setTitle(title).setArtist(if (artist.isNotEmpty()) artist else name).setAlbumTitle(name)
+            // carro, notificação e ilha mostram título + artista: o nome da rádio vai junto do artista
+            b.setTitle(title).setArtist(if (artist.isNotEmpty()) "$artist · $name" else name).setAlbumTitle(name)
+                .setSubtitle(name)
         } else {
             b.setTitle(name).setArtist("Em direto")
         }

@@ -56,5 +56,6 @@ dependencies {
     implementation("com.google.guava:guava:33.2.1-android")
     implementation("androidx.media3:media3-cast:$media3")
     implementation("androidx.mediarouter:mediarouter:1.7.0")
+    implementation("androidx.car.app:app:1.4.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
 }

@@ -260,6 +260,7 @@ class RadioService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        watchOutputs()
         instance = this
         val attrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -453,6 +454,40 @@ class RadioService : MediaLibraryService() {
         return Stations.playable(id, url, Stations.metadata(o.optString("name"), o.optString("logo")))
     }
 
+    // ---------- desligar o carro / auscultadores: parar em vez de passar para o altifalante ----------
+    private var carType = -1
+    private val carObserver = androidx.lifecycle.Observer<Int> { t ->
+        val was = carType; carType = t
+        if (was > 0 && t == androidx.car.app.connection.CarConnection.CONNECTION_TYPE_NOT_CONNECTED) pauseLocal("car")
+    }
+    private val deviceCb = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) {
+            val ext = removed.any { d -> d.isSink && d.type in setOf(
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY,
+                android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_BUS,
+                26 /* BLE headset */, 27 /* BLE speaker */) }
+            if (ext) pauseLocal("device")
+        }
+    }
+    private fun watchOutputs() {
+        try { getSystemService(AudioManager::class.java).registerAudioDeviceCallback(deviceCb, ui) } catch (e: Throwable) {}
+        try { androidx.car.app.connection.CarConnection(this).type.observeForever(carObserver) } catch (e: Throwable) {}
+    }
+    private fun unwatchOutputs() {
+        try { getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(deviceCb) } catch (e: Throwable) {}
+        try { androidx.car.app.connection.CarConnection(this).type.removeObserver(carObserver) } catch (e: Throwable) {}
+    }
+    private fun pauseLocal(why: String) {
+        ui.post {
+            if (active === player && player.playWhenReady && !ringing) {
+                player.pause()
+                onEvent?.invoke("toast", if (why == "car") "Pausado: o telemóvel desligou-se do carro." else "Pausado: o som saiu dos auscultadores ou do carro.")
+            }
+        }
+    }
+
     // ---------- temporizador ----------
     private val sleeper = Runnable { active.pause(); onEvent?.invoke("sleepdone", "") }
     fun sleep(ms: Long) { ui.post { ui.removeCallbacks(sleeper); if (ms > 0) ui.postDelayed(sleeper, ms) } }
@@ -570,6 +605,7 @@ class RadioService : MediaLibraryService() {
         ui.removeCallbacks(saver)
         ui.removeCallbacks(nowLoop)
         ui.removeCallbacks(sleeper); ui.removeCallbacks(ramper); ui.removeCallbacks(watchdog)
+        unwatchOutputs()
         try { ringtone?.stop() } catch (e: Exception) {}
         castPlayer?.setSessionAvailabilityListener(null)
         castPlayer?.release()
