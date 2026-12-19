@@ -100,7 +100,7 @@ object Stations {
             .setStation(name)
         if (title.isNotEmpty()) {
             // carro, notificação e ilha mostram título + artista: o nome da rádio vai junto do artista
-            b.setTitle(title).setArtist(if (artist.isNotEmpty()) "$artist · $name" else name).setAlbumTitle(name)
+            b.setTitle(title).setArtist(if (artist.isNotEmpty()) artist else name).setAlbumTitle(name)
                 .setSubtitle(name)
         } else {
             b.setTitle(name).setArtist("Em direto")

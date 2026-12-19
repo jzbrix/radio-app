@@ -631,6 +631,79 @@ class RadioService : MediaLibraryService() {
         val logo = st?.logo ?: ""
         val meta = Stations.metadata(name, logo, title, artist, art)
         player.replaceMediaItem(player.currentMediaItemIndex, item.buildUpon().setMediaMetadata(meta).build())
+        // capa com o logótipo da rádio no canto (carro, notificação, ilha): o nome não cabe ao lado do artista
+        if (logo.isNotEmpty() && title.isNotEmpty()) {
+            val myKey = key
+            val ck = "$art|$logo"
+            val cached = badgeCache.get(ck)
+            if (cached != null) setArtData(myKey, cached)
+            else io.execute {
+                val b = try { compose(art, logo) } catch (e: Throwable) { null }
+                if (b != null) { badgeCache.put(ck, b); ui.post { setArtData(myKey, b) } }
+            }
+        }
+    }
+
+    private val badgeCache = android.util.LruCache<String, ByteArray>(16)
+
+    private fun setArtData(forKey: String, bytes: ByteArray) {
+        if (lastNow != forKey || active === castPlayer) return
+        val item = player.currentMediaItem ?: return
+        val m = item.mediaMetadata.buildUpon().setArtworkData(bytes, androidx.media3.common.MediaMetadata.PICTURE_TYPE_FRONT_COVER).setArtworkUri(null).build()
+        player.replaceMediaItem(player.currentMediaItemIndex, item.buildUpon().setMediaMetadata(m).build())
+    }
+
+    private fun bitmap(u: String): android.graphics.Bitmap? = try {
+        val c = URL(u).openConnection() as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 10000; c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) RadioPT")
+        c.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+    } catch (e: Exception) { null }
+
+    private fun compose(art: String, logo: String): ByteArray? {
+        val lg = bitmap(logo) ?: return null
+        val base = if (art.isNotEmpty()) bitmap(art) else null
+        val S = 640
+        val out = android.graphics.Bitmap.createBitmap(S, S, android.graphics.Bitmap.Config.ARGB_8888)
+        val cv = android.graphics.Canvas(out)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        fun cover(b: android.graphics.Bitmap, dst: android.graphics.RectF) {
+            val s = maxOf(dst.width() / b.width, dst.height() / b.height)
+            val w = dst.width() / s; val h = dst.height() / s
+            val l = (b.width - w) / 2; val t = (b.height - h) / 2
+            cv.drawBitmap(b, android.graphics.Rect(l.toInt(), t.toInt(), (l + w).toInt(), (t + h).toInt()), dst, p)
+        }
+        fun contain(b: android.graphics.Bitmap, dst: android.graphics.RectF) {
+            val s = minOf(dst.width() / b.width, dst.height() / b.height)
+            val w = b.width * s; val h = b.height * s
+            cv.drawBitmap(b, null, android.graphics.RectF(dst.centerX() - w / 2, dst.centerY() - h / 2, dst.centerX() + w / 2, dst.centerY() + h / 2), p)
+        }
+        val square = lg.width.toFloat() / lg.height in 0.9f..1.1f
+        if (base != null) {
+            cover(base, android.graphics.RectF(0f, 0f, S.toFloat(), S.toFloat()))
+            // selo: logótipo arredondado em baixo à esquerda
+            val bs = 190f; val m = 26f
+            val r = android.graphics.RectF(m, S - m - bs, m + bs, S - m)
+            val sh = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x66000000; maskFilter = android.graphics.BlurMaskFilter(18f, android.graphics.BlurMaskFilter.Blur.NORMAL) }
+            cv.drawRoundRect(android.graphics.RectF(r.left, r.top + 6, r.right, r.bottom + 6), 40f, 40f, sh)
+            cv.save()
+            val path = android.graphics.Path().apply { addRoundRect(r, 40f, 40f, android.graphics.Path.Direction.CW) }
+            cv.clipPath(path)
+            cv.drawColor(android.graphics.Color.WHITE)
+            if (square) cover(lg, r) else contain(lg, android.graphics.RectF(r.left + 14, r.top + 14, r.right - 14, r.bottom - 14))
+            cv.restore()
+        } else {
+            cv.drawColor(0xFF1D1933.toInt())
+            val r = android.graphics.RectF(S * 0.2f, S * 0.2f, S * 0.8f, S * 0.8f)
+            cv.save()
+            cv.clipPath(android.graphics.Path().apply { addRoundRect(r, 60f, 60f, android.graphics.Path.Direction.CW) })
+            cv.drawColor(android.graphics.Color.WHITE)
+            if (square) cover(lg, r) else contain(lg, android.graphics.RectF(r.left + 30, r.top + 30, r.right - 30, r.bottom - 30))
+            cv.restore()
+        }
+        val bo = java.io.ByteArrayOutputStream()
+        out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, bo)
+        return bo.toByteArray()
     }
 
     private fun tryNextUrl() {
@@ -740,6 +813,12 @@ class RadioService : MediaLibraryService() {
             Futures.immediateFuture(mediaItems.map { resolve(it) }.toMutableList().also { l -> l.firstOrNull()?.let { wantedItem = it } })
 
         // episódios começam onde ficaste
+        // o Android Auto desligou-se (carro desligado ou cabo tirado): parar, não passar para o altifalante
+        override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+            val pkg = controller.packageName
+            if (pkg.contains("gearhead") || pkg.contains("android.car") || pkg.contains("projection")) pauseLocal("car")
+        }
+
         // botão "tocar" do Bluetooth, auscultadores ou do carro sem nada escolhido: a última rádio
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
