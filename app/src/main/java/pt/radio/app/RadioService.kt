@@ -481,7 +481,7 @@ class RadioService : MediaLibraryService() {
     }
     private fun pauseLocal(why: String) {
         ui.post {
-            if (active === player && player.playWhenReady && !ringing) {
+            if (castPlayer == null || active !== castPlayer) if (player.playWhenReady && !ringing) {
                 player.pause()
                 onEvent?.invoke("toast", if (why == "car") "Pausado: o telemóvel desligou-se do carro." else "Pausado: o som saiu dos auscultadores ou do carro.")
             }
