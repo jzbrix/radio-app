@@ -29,11 +29,6 @@ jobs:
       - name: Preparar ficheiro
         run: cp app/build/outputs/apk/release/app-release.apk radio.apk
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: radio-apk
-          path: radio.apk
-
       - name: Publicar versão
         env:
           GH_TOKEN: ${{ github.token }}
